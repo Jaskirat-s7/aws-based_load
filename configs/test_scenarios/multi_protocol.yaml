@@ -1,0 +1,41 @@
+# Multi-Protocol Test Scenario
+name: "Multi-Protocol Load Test"
+description: "Combined HTTP and WebSocket test"
+
+# Note: For multi-protocol tests, run separate instances
+# This config focuses on HTTP with option to switch protocols
+
+# Primary protocol
+protocol: http
+target_url: "https://your-api.com/endpoint"
+
+# Load configuration
+total_connections: 1500
+connections_per_instance: 300
+duration_seconds: 3600
+ramp_up_seconds: 300
+
+# HTTP configuration
+http_method: POST
+requests_per_second: 3
+timeout: 30
+
+# Request data
+data:
+  test_id: "${TEST_ID}"
+  timestamp: "${TIMESTAMP}"
+  payload_size: "medium"
+
+# Headers
+headers:
+  Content-Type: "application/json"
+  Authorization: "Bearer YOUR_TOKEN_HERE"
+
+# Regional distribution
+region_distribution:
+  us-east-1: 40
+  eu-west-1: 35
+  ap-south-1: 25
+
+# Metrics
+metrics_interval_seconds: 10

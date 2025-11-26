@@ -1,0 +1,65 @@
+# Default Platform Configuration
+
+# Platform Settings
+platform:
+  name: "AWS Distributed Load Testing Platform"
+  version: "1.0.0"
+  stack_name: "loadtest-platform"
+
+# AWS Configuration
+aws:
+  regions:
+    - us-east-1
+    - eu-west-1
+    - ap-south-1
+  
+  # Default instance configuration
+  instance_type: "t3.medium"
+  key_pair_name: ""  # Optional SSH key pair name
+  
+  # S3 Configuration
+  results_retention_days: 90
+  logs_retention_days: 30
+
+# Default Test Configuration
+defaults:
+  connections_per_instance: 500
+  duration_seconds: 3600
+  ramp_up_seconds: 300
+  timeout: 30
+  metrics_interval_seconds: 10
+
+# Monitoring and Alerts
+monitoring:
+  enable_cloudwatch_dashboard: true
+  enable_alarms: true
+  
+  # Alert thresholds
+  thresholds:
+    error_rate_pct: 5.0
+    response_time_ms: 2000
+    packet_loss_pct: 1.0
+    min_connections: 100
+  
+  # Notification
+  notification_email: ""  # Set to receive email alerts
+
+# Cost Management
+cost_management:
+  auto_terminate_after_test: true
+  max_hourly_cost: 10.0  # USD
+  enable_cost_tracking: true
+  cost_alert_threshold: 5.0  # USD
+
+# Performance Targets
+performance_targets:
+  target_connections: 2000
+  target_rps: 10000
+  target_response_time_ms: 100
+  target_availability_pct: 99.9
+
+# Logging
+logging:
+  level: "INFO"  # DEBUG, INFO, WARNING, ERROR
+  cloudwatch_logs: true
+  local_logs: true

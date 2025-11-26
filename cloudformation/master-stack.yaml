@@ -1,0 +1,130 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'Master Stack for AWS Distributed Load Testing Platform'
+
+Parameters:
+  InstanceType:
+    Type: String
+    Default: t3.medium
+    Description: EC2 instance type for load generators
+    AllowedValues:
+      - t3.small
+      - t3.medium
+      - t3.large
+      - t3.xlarge
+      - c5.large
+      - c5.xlarge
+
+  MaxInstances:
+    Type: Number
+    Default: 20
+    Description: Maximum number of instances per region
+
+  ResultsRetentionDays:
+    Type: Number
+    Default: 90
+    Description: Days to retain test results
+
+  LogsRetentionDays:
+    Type: Number
+    Default: 30
+    Description: Days to retain logs
+
+  NotificationEmail:
+    Type: String
+    Description: Email address for alerts (optional)
+    Default: ''
+
+Conditions:
+  HasNotificationEmail: !Not [!Equals [!Ref NotificationEmail, '']]
+
+Resources:
+  # IAM Roles Stack
+  IAMStack:
+    Type: AWS::CloudFormation::Stack
+    Properties:
+      TemplateURL: !Sub 'https://s3.amazonaws.com/${AWS::StackName}-cfn-templates/iam-roles.yaml'
+      TimeoutInMinutes: 10
+
+  # Storage Stack (Global)
+  StorageStack:
+    Type: AWS::CloudFormation::Stack
+    Properties:
+      TemplateURL: !Sub 'https://s3.amazonaws.com/${AWS::StackName}-cfn-templates/storage.yaml'
+      Parameters:
+        ResultsRetentionDays: !Ref ResultsRetentionDays
+        LogsRetentionDays: !Ref LogsRetentionDays
+      TimeoutInMinutes: 10
+
+  # Lambda Functions Stack
+  LambdaStack:
+    Type: AWS::CloudFormation::Stack
+    DependsOn:
+      - IAMStack
+      - StorageStack
+    Properties:
+      TemplateURL: !Sub 'https://s3.amazonaws.com/${AWS::StackName}-cfn-templates/lambda-functions.yaml'
+      Parameters:
+        LambdaDeploymentBucket: !GetAtt StorageStack.Outputs.LambdaDeploymentBucketName
+        ConfigBucket: !GetAtt StorageStack.Outputs.ConfigBucketName
+        ResultsBucket: !GetAtt StorageStack.Outputs.ResultsBucketName
+        LogsBucket: !GetAtt StorageStack.Outputs.LogsBucketName
+        OrchestratorRoleArn: !GetAtt IAMStack.Outputs.LambdaOrchestratorRoleArn
+        InstanceManagerRoleArn: !GetAtt IAMStack.Outputs.LambdaInstanceManagerRoleArn
+        MetricsAggregatorRoleArn: !GetAtt IAMStack.Outputs.LambdaMetricsAggregatorRoleArn
+        CostTrackerRoleArn: !GetAtt IAMStack.Outputs.LambdaCostTrackerRoleArn
+      TimeoutInMinutes: 15
+
+  # Monitoring Stack
+  MonitoringStack:
+    Type: AWS::CloudFormation::Stack
+    DependsOn: 
+      - IAMStack
+      - StorageStack
+    Properties:
+      TemplateURL: !Sub 'https://s3.amazonaws.com/${AWS::StackName}-cfn-templates/monitoring.yaml'
+      Parameters:
+        AlertTopicArn: !GetAtt IAMStack.Outputs.AlertTopicArn
+        ResultsBucket: !GetAtt StorageStack.Outputs.ResultsBucketName
+      TimeoutInMinutes: 10
+
+  # Email Subscription to Alert Topic (if email provided)
+  EmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasNotificationEmail
+    Properties:
+      Protocol: email
+      TopicArn: !GetAtt IAMStack.Outputs.AlertTopicArn
+      Endpoint: !Ref NotificationEmail
+
+Outputs:
+  ConfigBucket:
+    Description: S3 bucket for test configurations
+    Value: !GetAtt StorageStack.Outputs.ConfigBucketName
+
+  ResultsBucket:
+    Description: S3 bucket for test results
+    Value: !GetAtt StorageStack.Outputs.ResultsBucketName
+
+  LogsBucket:
+    Description: S3 bucket for logs
+    Value: !GetAtt StorageStack.Outputs.LogsBucketName
+
+  TestOrchestratorFunction:
+    Description: Lambda function for test orchestration
+    Value: !GetAtt LambdaStack.Outputs.TestOrchestratorFunctionName
+
+  DashboardURL:
+    Description: CloudWatch Dashboard URL
+    Value: !GetAtt MonitoringStack.Outputs.DashboardURL
+
+  InstanceProfileName:
+    Description: Instance Profile for EC2 instances
+    Value: !GetAtt IAMStack.Outputs.EC2LoadGeneratorInstanceProfileName
+
+  AlertTopicArn:
+    Description: SNS Topic for alerts
+    Value: !GetAtt IAMStack.Outputs.AlertTopicArn
+
+  StackName:
+    Description: Stack Name for reference
+    Value: !Ref AWS::StackName

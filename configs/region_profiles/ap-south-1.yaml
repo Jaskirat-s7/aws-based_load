@@ -1,0 +1,32 @@
+# AP-South-1 Region Profile
+region_name: "ap-south-1"
+region_display_name: "Asia Pacific (Mumbai)"
+
+# Network characteristics
+network:
+  latency_profile: "high"
+  base_latency_ms: 150
+  jitter_ms: 25
+  packet_loss_pct: 0.5
+
+# Resource configuration
+resources:
+  instance_type: "t3.medium"
+  max_instances: 10
+  preferred_az: ["ap-south-1a", "ap-south-1b"]
+
+# Scaling configuration
+scaling:
+  min_instances: 0
+  max_instances: 20
+  target_cpu_utilization: 70
+
+# Cost optimization
+cost_optimization:
+  use_spot_instances: false
+  spot_max_price: "0.05"
+
+# Load distribution
+load_characteristics:
+  typical_percentage: 25
+  peak_multiplier: 1.8

@@ -1,0 +1,32 @@
+# EU-West-1 Region Profile
+region_name: "eu-west-1"
+region_display_name: "EU West (Ireland)"
+
+# Network characteristics
+network:
+  latency_profile: "medium"
+  base_latency_ms: 80
+  jitter_ms: 15
+  packet_loss_pct: 0.2
+
+# Resource configuration
+resources:
+  instance_type: "t3.medium"
+  max_instances: 10
+  preferred_az: ["eu-west-1a", "eu-west-1b"]
+
+# Scaling configuration
+scaling:
+  min_instances: 0
+  max_instances: 20
+  target_cpu_utilization: 70
+
+# Cost optimization
+cost_optimization:
+  use_spot_instances: false
+  spot_max_price: "0.05"
+
+# Load distribution
+load_characteristics:
+  typical_percentage: 35
+  peak_multiplier: 1.3

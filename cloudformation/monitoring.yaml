@@ -1,0 +1,293 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'CloudWatch Monitoring and Dashboards for AWS Load Testing Platform'
+
+Parameters:
+  AlertTopicArn:
+    Type: String
+    Description: ARN of SNS topic for alerts
+
+  ResultsBucket:
+    Type: String
+    Description: S3 bucket for results
+
+Resources:
+  # CloudWatch Dashboard
+  LoadTestingDashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: !Sub '${AWS::StackName}-dashboard'
+      DashboardBody: !Sub |
+        {
+          "widgets": [
+            {
+              "type": "metric",
+              "properties": {
+                "metrics": [
+                  [ "LoadTesting", "ActiveConnections", { "stat": "Sum", "region": "us-east-1" } ],
+                  [ "...", { "region": "eu-west-1" } ],
+                  [ "...", { "region": "ap-south-1" } ]
+                ],
+                "period": 60,
+                "stat": "Average",
+                "region": "us-east-1",
+                "title": "Active Connections by Region",
+                "yAxis": {
+                  "left": {
+                    "label": "Connections"
+                  }
+                }
+              }
+            },
+            {
+              "type": "metric",
+              "properties": {
+                "metrics": [
+                  [ "LoadTesting", "ResponseTime", { "stat": "Average", "region": "us-east-1" } ],
+                  [ "...", { "stat": "p50", "region": "us-east-1" } ],
+                  [ "...", { "stat": "p95", "region": "us-east-1" } ],
+                  [ "...", { "stat": "p99", "region": "us-east-1" } ]
+                ],
+                "period": 60,
+                "stat": "Average",
+                "region": "us-east-1",
+                "title": "Response Time (ms) - US-East-1",
+                "yAxis": {
+                  "left": {
+                    "label": "Milliseconds"
+                  }
+                }
+              }
+            },
+            {
+              "type": "metric",
+              "properties": {
+                "metrics": [
+                  [ "LoadTesting", "RequestsPerSecond", { "stat": "Sum", "region": "us-east-1" } ],
+                  [ "...", { "region": "eu-west-1" } ],
+                  [ "...", { "region": "ap-south-1" } ]
+                ],
+                "period": 60,
+                "stat": "Sum",
+                "region": "us-east-1",
+                "title": "Requests Per Second by Region",
+                "yAxis": {
+                  "left": {
+                    "label": "RPS"
+                  }
+                }
+              }
+            },
+            {
+              "type": "metric",
+              "properties": {
+                "metrics": [
+                  [ "LoadTesting", "ErrorRate", { "stat": "Average", "region": "us-east-1" } ],
+                  [ "...", { "region": "eu-west-1" } ],
+                  [ "...", { "region": "ap-south-1" } ]
+                ],
+                "period": 60,
+                "stat": "Average",
+                "region": "us-east-1",
+                "title": "Error Rate by Region (%)",
+                "yAxis": {
+                  "left": {
+                    "label": "Percentage"
+                  }
+                }
+              }
+            },
+            {
+              "type": "metric",
+              "properties": {
+                "metrics": [
+                  [ "LoadTesting", "PacketLoss", { "stat": "Average", "region": "us-east-1" } ],
+                  [ "...", { "region": "eu-west-1" } ],
+                  [ "...", { "region": "ap-south-1" } ]
+                ],
+                "period": 60,
+                "stat": "Average",
+                "region": "us-east-1",
+                "title": "Packet Loss by Region (%)",
+                "yAxis": {
+                  "left": {
+                    "label": "Percentage"
+                  }
+                }
+              }
+            },
+            {
+              "type": "metric",
+              "properties": {
+                "metrics": [
+                  [ "LoadTesting", "Throughput", { "stat": "Sum", "region": "us-east-1" } ],
+                  [ "...", { "region": "eu-west-1" } ],
+                  [ "...", { "region": "ap-south-1" } ]
+                ],
+                "period": 60,
+                "stat": "Sum",
+                "region": "us-east-1",
+                "title": "Throughput by Region (MB/s)",
+                "yAxis": {
+                  "left": {
+                    "label": "MB/s"
+                  }
+                }
+              }
+            },
+            {
+              "type": "metric",
+              "properties": {
+                "metrics": [
+                  [ "AWS/EC2", "CPUUtilization", { "stat": "Average" } ]
+                ],
+                "period": 60,
+                "stat": "Average",
+                "region": "us-east-1",
+                "title": "Load Generator CPU Utilization",
+                "yAxis": {
+                  "left": {
+                    "label": "Percentage"
+                  }
+                }
+              }
+            },
+            {
+              "type": "metric",
+              "properties": {
+                "metrics": [
+                  [ "AWS/EC2", "NetworkIn", { "stat": "Sum" } ],
+                  [ ".", "NetworkOut", { "stat": "Sum" } ]
+                ],
+                "period": 60,
+                "stat": "Sum",
+                "region": "us-east-1",
+                "title": "Network Traffic",
+                "yAxis": {
+                  "left": {
+                    "label": "Bytes"
+                  }
+                }
+              }
+            }
+          ]
+        }
+
+  # CloudWatch Alarms
+
+  # High Error Rate Alarm
+  HighErrorRateAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${AWS::StackName}-high-error-rate'
+      AlarmDescription: Alert when error rate exceeds 5%
+      MetricName: ErrorRate
+      Namespace: LoadTesting
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 5.0
+      ComparisonOperator: GreaterThanThreshold
+      AlarmActions:
+        - !Ref AlertTopicArn
+      TreatMissingData: notBreaching
+
+  # High Response Time Alarm
+  HighResponseTimeAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${AWS::StackName}-high-response-time'
+      AlarmDescription: Alert when p95 response time exceeds 2000ms
+      MetricName: ResponseTime
+      Namespace: LoadTesting
+      ExtendedStatistic: p95
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 2000.0
+      ComparisonOperator: GreaterThanThreshold
+      AlarmActions:
+        - !Ref AlertTopicArn
+      TreatMissingData: notBreaching
+
+  # High Packet Loss Alarm
+  HighPacketLossAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${AWS::StackName}-high-packet-loss'
+      AlarmDescription: Alert when packet loss exceeds 1%
+      MetricName: PacketLoss
+      Namespace: LoadTesting
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 1.0
+      ComparisonOperator: GreaterThanThreshold
+      AlarmActions:
+        - !Ref AlertTopicArn
+      TreatMissingData: notBreaching
+
+  # Low Connection Count Alarm (test might be failing)
+  LowConnectionAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${AWS::StackName}-low-connections'
+      AlarmDescription: Alert when active connections drop below expected threshold
+      MetricName: ActiveConnections
+      Namespace: LoadTesting
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 100
+      ComparisonOperator: LessThanThreshold
+      AlarmActions:
+        - !Ref AlertTopicArn
+      TreatMissingData: notBreaching
+
+  # Log Group for Load Test Results
+  LoadTestLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/loadtest/${AWS::StackName}'
+      RetentionInDays: 30
+
+  # Metric Filter for Errors
+  ErrorMetricFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      FilterPattern: '[timestamp, request_id, level = ERROR*, ...]'
+      LogGroupName: !Ref LoadTestLogGroup
+      MetricTransformations:
+        - MetricName: ErrorCount
+          MetricNamespace: LoadTesting/Logs
+          MetricValue: '1'
+          DefaultValue: 0
+
+  # Metric Filter for Warnings
+  WarningMetricFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      FilterPattern: '[timestamp, request_id, level = WARN*, ...]'
+      LogGroupName: !Ref LoadTestLogGroup
+      MetricTransformations:
+        - MetricName: WarningCount
+          MetricNamespace: LoadTesting/Logs
+          MetricValue: '1'
+          DefaultValue: 0
+
+Outputs:
+  DashboardURL:
+    Description: URL to CloudWatch Dashboard
+    Value: !Sub 'https://console.aws.amazon.com/cloudwatch/home?region=${AWS::Region}#dashboards:name=${AWS::StackName}-dashboard'
+
+  LogGroupName:
+    Description: Name of CloudWatch Log Group
+    Value: !Ref LoadTestLogGroup
+    Export:
+      Name: !Sub '${AWS::StackName}-LogGroup'
+
+  HighErrorRateAlarmArn:
+    Description: ARN of High Error Rate Alarm
+    Value: !GetAtt HighErrorRateAlarm.Arn
+
+  HighResponseTimeAlarmArn:
+    Description: ARN of High Response Time Alarm
+    Value: !GetAtt HighResponseTimeAlarm.Arn

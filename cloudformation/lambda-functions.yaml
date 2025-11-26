@@ -1,0 +1,203 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'Lambda Functions for AWS Load Testing Platform'
+
+Parameters:
+  LambdaDeploymentBucket:
+    Type: String
+    Description: S3 bucket containing Lambda deployment packages
+
+  ConfigBucket:
+    Type: String
+    Description: S3 bucket for configurations
+
+  ResultsBucket:
+    Type: String
+    Description: S3 bucket for results
+
+  LogsBucket:
+    Type: String
+    Description: S3 bucket for logs
+
+  OrchestratorRoleArn:
+    Type: String
+    Description: ARN of Lambda Orchestrator Role
+
+  InstanceManagerRoleArn:
+    Type: String
+    Description: ARN of Lambda Instance Manager Role
+
+  MetricsAggregatorRoleArn:
+    Type: String
+    Description: ARN of Lambda Metrics Aggregator Role
+
+  CostTrackerRoleArn:
+    Type: String
+    Description: ARN of Lambda Cost Tracker Role
+
+Resources:
+  # Test Orchestrator Lambda Function
+  TestOrchestratorFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-test-orchestrator'
+      Description: Main orchestration controller for load tests
+      Runtime: python3.11
+      Handler: test_orchestrator.lambda_handler
+      Role: !Ref OrchestratorRoleArn
+      Timeout: 900  # 15 minutes
+      MemorySize: 512
+      Code:
+        S3Bucket: !Ref LambdaDeploymentBucket
+        S3Key: 'lambda/test_orchestrator.zip'
+      Environment:
+        Variables:
+          CONFIG_BUCKET: !Ref ConfigBucket
+          RESULTS_BUCKET: !Ref ResultsBucket
+          LOGS_BUCKET: !Ref LogsBucket
+          STACK_NAME: !Ref AWS::StackName
+          REGIONS: 'us-east-1,eu-west-1,ap-south-1'
+      Tags:
+        - Key: Purpose
+          Value: LoadTestOrchestration
+
+  # Instance Manager Lambda Function
+  InstanceManagerFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-instance-manager'
+      Description: EC2 instance lifecycle management
+      Runtime: python3.11
+      Handler: instance_manager.lambda_handler
+      Role: !Ref InstanceManagerRoleArn
+      Timeout: 300  # 5 minutes
+      MemorySize: 256
+      Code:
+        S3Bucket: !Ref LambdaDeploymentBucket
+        S3Key: 'lambda/instance_manager.zip'
+      Environment:
+        Variables:
+          CONFIG_BUCKET: !Ref ConfigBucket
+          RESULTS_BUCKET: !Ref ResultsBucket
+          STACK_NAME: !Ref AWS::StackName
+      Tags:
+        - Key: Purpose
+          Value: InstanceManagement
+
+  # Metrics Aggregator Lambda Function
+  MetricsAggregatorFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-metrics-aggregator'
+      Description: Aggregate metrics from all regions
+      Runtime: python3.11
+      Handler: metrics_aggregator.lambda_handler
+      Role: !Ref MetricsAggregatorRoleArn
+      Timeout: 300  # 5 minutes
+      MemorySize: 512
+      Code:
+        S3Bucket: !Ref LambdaDeploymentBucket
+        S3Key: 'lambda/metrics_aggregator.zip'
+      Environment:
+        Variables:
+          RESULTS_BUCKET: !Ref ResultsBucket
+          STACK_NAME: !Ref AWS::StackName
+          REGIONS: 'us-east-1,eu-west-1,ap-south-1'
+      Tags:
+        - Key: Purpose
+          Value: MetricsAggregation
+
+  # Cost Tracker Lambda Function
+  CostTrackerFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-cost-tracker'
+      Description: Track and optimize costs
+      Runtime: python3.11
+      Handler: cost_tracker.lambda_handler
+      Role: !Ref CostTrackerRoleArn
+      Timeout: 300  # 5 minutes
+      MemorySize: 256
+      Code:
+        S3Bucket: !Ref LambdaDeploymentBucket
+        S3Key: 'lambda/cost_tracker.zip'
+      Environment:
+        Variables:
+          RESULTS_BUCKET: !Ref ResultsBucket
+          STACK_NAME: !Ref AWS::StackName
+          REGIONS: 'us-east-1,eu-west-1,ap-south-1'
+      Tags:
+        - Key: Purpose
+          Value: CostTracking
+
+  # CloudWatch Event Rule for Metrics Aggregation (runs every 5 minutes during tests)
+  MetricsAggregationSchedule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: !Sub '${AWS::StackName}-metrics-schedule'
+      Description: Schedule for metrics aggregation
+      ScheduleExpression: 'rate(5 minutes)'
+      State: DISABLED  # Enable during active tests
+      Targets:
+        - Arn: !GetAtt MetricsAggregatorFunction.Arn
+          Id: MetricsAggregatorTarget
+
+  # Permission for CloudWatch Events to invoke Metrics Aggregator
+  MetricsAggregatorInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref MetricsAggregatorFunction
+      Action: lambda:InvokeFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt MetricsAggregationSchedule.Arn
+
+  # CloudWatch Event Rule for Cost Tracking (runs daily)
+  CostTrackingSchedule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: !Sub '${AWS::StackName}-cost-schedule'
+      Description: Daily cost tracking
+      ScheduleExpression: 'rate(1 day)'
+      State: ENABLED
+      Targets:
+        - Arn: !GetAtt CostTrackerFunction.Arn
+          Id: CostTrackerTarget
+
+  # Permission for CloudWatch Events to invoke Cost Tracker
+  CostTrackerInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref CostTrackerFunction
+      Action: lambda:InvokeFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt CostTrackingSchedule.Arn
+
+Outputs:
+  TestOrchestratorFunctionArn:
+    Description: ARN of Test Orchestrator Function
+    Value: !GetAtt TestOrchestratorFunction.Arn
+    Export:
+      Name: !Sub '${AWS::StackName}-TestOrchestratorFunctionArn'
+
+  TestOrchestratorFunctionName:
+    Description: Name of Test Orchestrator Function
+    Value: !Ref TestOrchestratorFunction
+    Export:
+      Name: !Sub '${AWS::StackName}-TestOrchestratorFunctionName'
+
+  InstanceManagerFunctionArn:
+    Description: ARN of Instance Manager Function
+    Value: !GetAtt InstanceManagerFunction.Arn
+    Export:
+      Name: !Sub '${AWS::StackName}-InstanceManagerFunctionArn'
+
+  MetricsAggregatorFunctionArn:
+    Description: ARN of Metrics Aggregator Function
+    Value: !GetAtt MetricsAggregatorFunction.Arn
+    Export:
+      Name: !Sub '${AWS::StackName}-MetricsAggregatorFunctionArn'
+
+  CostTrackerFunctionArn:
+    Description: ARN of Cost Tracker Function
+    Value: !GetAtt CostTrackerFunction.Arn
+    Export:
+      Name: !Sub '${AWS::StackName}-CostTrackerFunctionArn'

@@ -1,0 +1,33 @@
+# WebSocket Stress Test Scenario
+name: "WebSocket Stress Test"
+description: "High-frequency WebSocket message exchange"
+
+# Protocol configuration
+protocol: websocket
+target_url: "wss://echo.websocket.org/"
+
+# Load configuration
+total_connections: 1000
+connections_per_instance: 200
+duration_seconds: 3600  # 1 hour
+ramp_up_seconds: 600    # 10 minutes
+
+# WebSocket configuration
+messages_per_second: 2
+auto_reconnect: true
+
+# Message payload
+message_payload:
+  type: "ping"
+  timestamp: "${TIMESTAMP}"
+  client_id: "${CLIENT_ID}"
+  data: "stress_test_message"
+
+# Regional distribution
+region_distribution:
+  us-east-1: 50
+  eu-west-1: 30
+  ap-south-1: 20
+
+# Metrics and monitoring
+metrics_interval_seconds: 10

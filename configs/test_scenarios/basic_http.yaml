@@ -1,0 +1,32 @@
+# Basic HTTP Load Test Scenario
+name: "Basic HTTP Load Test"
+description: "Simple HTTP GET load test"
+
+# Protocol configuration
+protocol: http
+target_url: "https://httpbin.org/get"
+
+# Load configuration
+total_connections: 500
+connections_per_instance: 100
+duration_seconds: 1800  # 30 minutes
+ramp_up_seconds: 300    # 5 minutes
+
+# Request configuration
+http_method: GET
+requests_per_second: 5
+timeout: 30
+
+# Headers (optional)
+headers:
+  User-Agent: "AWS-LoadTester/1.0"
+  Accept: "application/json"
+
+# Regional distribution (percentages must sum to 100)
+region_distribution:
+  us-east-1: 40
+  eu-west-1: 35
+  ap-south-1: 25
+
+# Metrics and monitoring
+metrics_interval_seconds: 10

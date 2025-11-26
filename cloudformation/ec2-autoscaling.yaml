@@ -1,0 +1,260 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'EC2 Auto Scaling for AWS Load Testing Platform (Per-Region)'
+
+Parameters:
+  VPCId:
+    Type: String
+    Description: VPC ID
+
+  SubnetIds:
+    Type: CommaDelimitedList
+    Description: List of subnet IDs
+
+  SecurityGroupId:
+    Type: String
+    Description: Security Group ID for load generators
+
+  InstanceProfileName:
+    Type: String
+    Description: Instance Profile Name
+
+  ScriptsBucket:
+    Type: String
+    Description: S3 bucket containing startup scripts
+
+  ConfigBucket:
+    Type: String
+    Description: S3 bucket for configurations
+
+  ResultsBucket:
+    Type: String
+    Description: S3 bucket for results
+
+  InstanceType:
+    Type: String
+    Default: t3.medium
+    Description: EC2 instance type for load generators
+    AllowedValues:
+      - t3.small
+      - t3.medium
+      - t3.large
+      - t3.xlarge
+      - c5.large
+      - c5.xlarge
+      - c5.2xlarge
+
+  MinInstances:
+    Type: Number
+    Default: 0
+    Description: Minimum number of instances
+
+  MaxInstances:
+    Type: Number
+    Default: 20
+    Description: Maximum number of instances
+
+  DesiredInstances:
+    Type: Number
+    Default: 0
+    Description: Desired number of instances
+
+Mappings:
+  # Latest Amazon Linux 2023 AMI IDs per region
+  RegionMap:
+    us-east-1:
+      AMI: ami-0c02fb55b34f7f87c  # Amazon Linux 2023
+    eu-west-1:
+      AMI: ami-0d71ea30463e0ff8d  # Amazon Linux 2023
+    ap-south-1:
+      AMI: ami-0f5ee92e2d63afc18  # Amazon Linux 2023
+
+Resources:
+  # Launch Template for Load Generators
+  LoadGeneratorLaunchTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateName: !Sub '${AWS::StackName}-load-generator-template'
+      LaunchTemplateData:
+        ImageId: !FindInMap [RegionMap, !Ref 'AWS::Region', AMI]
+        InstanceType: !Ref InstanceType
+        IamInstanceProfile:
+          Name: !Ref InstanceProfileName
+        SecurityGroupIds:
+          - !Ref SecurityGroupId
+        TagSpecifications:
+          - ResourceType: instance
+            Tags:
+              - Key: Name
+                Value: !Sub '${AWS::StackName}-load-generator'
+              - Key: Purpose
+                Value: LoadTesting
+              - Key: ManagedBy
+                Value: AutoScaling
+        UserData:
+          Fn::Base64: !Sub |
+            #!/bin/bash
+            set -e
+            
+            # Log all output
+            exec > >(tee /var/log/user-data.log)
+            exec 2>&1
+            
+            echo "=== Starting Load Generator Setup ==="
+            echo "Region: ${AWS::Region}"
+            echo "Stack: ${AWS::StackName}"
+            echo "Timestamp: $(date)"
+            
+            # Update system
+            yum update -y
+            
+            # Install Python 3.11 and required packages
+            yum install -y python3.11 python3.11-pip git
+            
+            # Install AWS CLI v2
+            curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "awscliv2.zip"
+            unzip awscliv2.zip
+            ./aws/install
+            rm -rf aws awscliv2.zip
+            
+            # Create application directory
+            mkdir -p /opt/load-generator
+            cd /opt/load-generator
+            
+            # Download load generator scripts from S3
+            aws s3 cp s3://${ScriptsBucket}/load_generators/ . --recursive
+            
+            # Download configuration
+            aws s3 cp s3://${ConfigBucket}/active_test_config.yaml /opt/load-generator/config.yaml || echo "No active config found"
+            
+            # Install Python dependencies
+            if [ -f requirements.txt ]; then
+                python3.11 -m pip install -r requirements.txt
+            fi
+            
+            # Set environment variables
+            export CONFIG_BUCKET=${ConfigBucket}
+            export RESULTS_BUCKET=${ResultsBucket}
+            export AWS_REGION=${AWS::Region}
+            export STACK_NAME=${AWS::StackName}
+            export INSTANCE_ID=$(ec2-metadata --instance-id | cut -d " " -f 2)
+            
+            # Create systemd service for load generator
+            cat > /etc/systemd/system/load-generator.service <<EOF
+            [Unit]
+            Description=Load Generator Service
+            After=network.target
+            
+            [Service]
+            Type=simple
+            User=ec2-user
+            WorkingDirectory=/opt/load-generator
+            Environment="CONFIG_BUCKET=${ConfigBucket}"
+            Environment="RESULTS_BUCKET=${ResultsBucket}"
+            Environment="AWS_REGION=${AWS::Region}"
+            Environment="STACK_NAME=${AWS::StackName}"
+            Environment="INSTANCE_ID=$(ec2-metadata --instance-id | cut -d " " -f 2)"
+            ExecStart=/usr/bin/python3.11 /opt/load-generator/load_generator.py
+            Restart=on-failure
+            RestartSec=10
+            
+            [Install]
+            WantedBy=multi-user.target
+            EOF
+            
+            # Start the service
+            systemctl daemon-reload
+            systemctl enable load-generator
+            systemctl start load-generator
+            
+            echo "=== Load Generator Setup Complete ==="
+            echo "Service status:"
+            systemctl status load-generator --no-pager
+        Monitoring:
+          Enabled: true
+
+  # Auto Scaling Group
+  LoadGeneratorAutoScalingGroup:
+    Type: AWS::AutoScaling::AutoScalingGroup
+    Properties:
+      AutoScalingGroupName: !Sub '${AWS::StackName}-load-generator-asg'
+      VPCZoneIdentifier: !Ref SubnetIds
+      LaunchTemplate:
+        LaunchTemplateId: !Ref LoadGeneratorLaunchTemplate
+        Version: !GetAtt LoadGeneratorLaunchTemplate.LatestVersionNumber
+      MinSize: !Ref MinInstances
+      MaxSize: !Ref MaxInstances
+      DesiredCapacity: !Ref DesiredInstances
+      HealthCheckType: EC2
+      HealthCheckGracePeriod: 300
+      Tags:
+        - Key: Name
+          Value: !Sub '${AWS::StackName}-load-generator'
+          PropagateAtLaunch: true
+        - Key: Purpose
+          Value: LoadTesting
+          PropagateAtLaunch: true
+        - Key: Region
+          Value: !Ref AWS::Region
+          PropagateAtLaunch: true
+
+  # Scaling Policy - Scale Up
+  ScaleUpPolicy:
+    Type: AWS::AutoScaling::ScalingPolicy
+    Properties:
+      AdjustmentType: ChangeInCapacity
+      AutoScalingGroupName: !Ref LoadGeneratorAutoScalingGroup
+      Cooldown: 60
+      ScalingAdjustment: 2
+
+  # Scaling Policy - Scale Down
+  ScaleDownPolicy:
+    Type: AWS::AutoScaling::ScalingPolicy
+    Properties:
+      AdjustmentType: ChangeInCapacity
+      AutoScalingGroupName: !Ref LoadGeneratorAutoScalingGroup
+      Cooldown: 300
+      ScalingAdjustment: -1
+
+  # CloudWatch Alarm - High CPU (optional, for emergency scaling)
+  HighCPUAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${AWS::StackName}-high-cpu-${AWS::Region}'
+      AlarmDescription: Alert when CPU exceeds 80%
+      MetricName: CPUUtilization
+      Namespace: AWS/EC2
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 80
+      ComparisonOperator: GreaterThanThreshold
+      Dimensions:
+        - Name: AutoScalingGroupName
+          Value: !Ref LoadGeneratorAutoScalingGroup
+      AlarmActions:
+        - !Ref ScaleUpPolicy
+
+Outputs:
+  AutoScalingGroupName:
+    Description: Name of the Auto Scaling Group
+    Value: !Ref LoadGeneratorAutoScalingGroup
+    Export:
+      Name: !Sub '${AWS::StackName}-ASG-${AWS::Region}'
+
+  LaunchTemplateId:
+    Description: ID of the Launch Template
+    Value: !Ref LoadGeneratorLaunchTemplate
+    Export:
+      Name: !Sub '${AWS::StackName}-LaunchTemplate-${AWS::Region}'
+
+  ScaleUpPolicyArn:
+    Description: ARN of Scale Up Policy
+    Value: !Ref ScaleUpPolicy
+    Export:
+      Name: !Sub '${AWS::StackName}-ScaleUpPolicy-${AWS::Region}'
+
+  ScaleDownPolicyArn:
+    Description: ARN of Scale Down Policy
+    Value: !Ref ScaleDownPolicy
+    Export:
+      Name: !Sub '${AWS::StackName}-ScaleDownPolicy-${AWS::Region}'

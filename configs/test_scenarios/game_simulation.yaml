@@ -1,0 +1,41 @@
+# Game Client Simulation Scenario
+name: "Game Client Simulation"
+description: "Realistic game client connection patterns"
+
+# Protocol configuration (WebSocket for game server)
+protocol: websocket
+target_url: "wss://your-game-server.com/game"
+
+# Load configuration
+total_connections: 2000
+connections_per_instance: 400
+duration_seconds: 7200  # 2 hours
+ramp_up_seconds: 900    # 15 minutes
+
+# Game-specific configuration
+messages_per_second: 10  # Typical game client update rate
+auto_reconnect: true
+
+# Game message payload
+message_payload:
+  type: "game_update"
+  player_id: "${CLIENT_ID}"
+  timestamp: "${TIMESTAMP}"
+  position:
+    x: 0
+    y: 0
+    z: 0
+  action: "move"
+
+# Regional distribution (typical gaming distribution)
+region_distribution:
+  us-east-1: 45  # North America
+  eu-west-1: 35  # Europe
+  ap-south-1: 20 # Asia
+
+# Monitoring
+metrics_interval_seconds: 10
+
+# Performance targets
+target_response_time_ms: 100
+max_packet_loss_pct: 1.0
